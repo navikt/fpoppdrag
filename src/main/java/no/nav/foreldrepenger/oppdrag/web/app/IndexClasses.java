@@ -34,6 +34,7 @@ public class IndexClasses {
 
     private final URI scanLocation;
     private final String jandexIndexFileName;
+    private Index cachedIndex;
 
     private IndexClasses(URI location) {
         this(location, "jandex.idx");
@@ -45,14 +46,26 @@ public class IndexClasses {
     }
 
     public Index getIndex() {
-
-        if ("file".equals(scanLocation.getScheme())) {
-            // må regenerere index fra fil system i IDE ved å scanne dir, ellers kan den mulig være utdatert (når kjører Jetty i IDE f.eks)
-            return scanIndexFromFilesystem(scanLocation);
-        } else {
-            return getPersistedJandexIndex(scanLocation);
+        // Treffer kun lokale /target/-kataloger (tester og IDE), aldri ved kjøring fra JAR i miljø
+        if (isLocalTargetDirectory()) {
+            return getOrScanFilesystemIndex();
         }
+        return getPersistedJandexIndex(scanLocation);
+    }
 
+    private boolean isLocalTargetDirectory() {
+        return "file".equals(scanLocation.getScheme())
+                && scanLocation.getSchemeSpecificPart().contains("/target/")
+                && !scanLocation.getSchemeSpecificPart().endsWith(".jar");
+    }
+
+    // Cacher filsystemskanningen per JVM-kjøring for raskere test- og byggtid (unngår ny skanning per kall)
+    private synchronized Index getOrScanFilesystemIndex() {
+        if (cachedIndex == null) {
+            // må regenerere index fra fil system i IDE ved å scanne dir, ellers kan den mulig være utdatert (når kjører Jetty i IDE f.eks)
+            cachedIndex = scanIndexFromFilesystem(scanLocation);
+        }
+        return cachedIndex;
     }
 
     private Index scanIndexFromFilesystem(URI location) {
